@@ -47,7 +47,7 @@ describe('Hardware-Adaptive GPU Quality Presets & PBR Surface Generator', () => 
     const surfaces = createPbrSurfaceSet(64);
     expect(surfaces.redClay.map.image.width).toBe(64);
     expect(surfaces.redClay.normalMap.image.height).toBe(64);
-    expect(surfaces.bermudaGrass.roughnessMap.image.data.length).toBe(64 * 64 * 4);
+    expect(surfaces.bermudaGrass.roughnessMap.image.data.byteLength).toBe(64 * 64 * 4);
     expect(surfaces.corrugatedTin.metalness).toBeGreaterThan(0.5);
   });
 });
