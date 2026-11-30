@@ -27,7 +27,7 @@ export const DEFAULT_FIELDER_SPOTS: Record<FieldPosition, Vec3> = {
 export function classifyGroundSurface(pos: Vec3, warningTrackStartRadius = 92): SurfaceZone {
   const distHome = Math.hypot(pos[0], pos[2]);
   if (distHome >= warningTrackStartRadius) return 'warning_track';
-  const distMound = vec3Distance([pos[0], 0, pos[2]], [0, 0, DIAMOND_METERS.moundRubberZ]);
+  const distMound = Math.hypot(pos[0], pos[2] - DIAMOND_METERS.moundRubberZ);
   // Skinned red-clay infield arc (~28.9m / 95ft from mound rubber) + base cutouts/paths
   if (distMound <= 28.95 && distHome >= 3.5) {
     const insideGrassCutout =
@@ -59,8 +59,10 @@ export function computeSurfaceBounce(
     const rotX = vx * cos - vz * sin;
     const rotZ = vx * sin + vz * cos;
     const vertBoost = isBadHop ? 0.56 + rng.next() * 0.16 : 0.42;
+    // A clay pebble kicks even a flat skimmer upward, so bad hops get a minimum pop
+    const vy = isBadHop ? Math.max(1.8, Math.abs(vel[1]) * vertBoost) : Math.abs(vel[1]) * vertBoost;
     return {
-      vel: [rotX, Math.abs(vel[1]) * vertBoost, rotZ],
+      vel: [rotX, vy, rotZ],
       isBadHop,
     };
   }

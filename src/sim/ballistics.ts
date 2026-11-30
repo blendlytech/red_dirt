@@ -2,13 +2,15 @@ import {
   DIAMOND_METERS,
   MPH_TO_MPS,
   MPS_TO_MPH,
+  type MutableVec3,
   STRIKE_ZONE,
   type Vec3,
-  vec3Add,
-  vec3Cross,
+  vec3AddInto,
+  vec3CrossInto,
   vec3Length,
   vec3Normalize,
   vec3Scale,
+  vec3ScaleInto,
 } from './coordinates';
 import type { PitchType } from './roster-pool';
 import type { SeededRng } from './rng';
@@ -72,25 +74,44 @@ const ARCHETYPES: Record<PitchType, PitchArchetype> = {
   changeup: { baseMph: 75.5, velScale: 0.1, baseRpm: 1680, spinRhp: [-0.62, -0.77, 0.14] },
 };
 
-export function computeBallAerodynamicAccel(vel: Vec3, spinAxis: Vec3, spinRpm: number): Vec3 {
+// Module-scoped scratch buffers reused every 120 Hz step (single-threaded sim, never escape a call)
+const scratchVHat: MutableVec3 = [0, 0, 0];
+const scratchMagnusDir: MutableVec3 = [0, 0, 0];
+const scratchAccel1: MutableVec3 = [0, 0, 0];
+const scratchAccel2: MutableVec3 = [0, 0, 0];
+const scratchMidVel: MutableVec3 = [0, 0, 0];
+const scratchVelSum: MutableVec3 = [0, 0, 0];
+
+function computeBallAerodynamicAccelInto(
+  out: MutableVec3,
+  vel: Vec3,
+  spinAxis: Vec3,
+  spinRpm: number,
+): MutableVec3 {
+  out[0] = 0;
+  out[1] = GRAVITY_Y;
+  out[2] = 0;
   const speed = vec3Length(vel);
-  if (speed < 0.05) return [0, GRAVITY_Y, 0];
+  if (speed < 0.05) return out;
 
   const dyn = 0.5 * AIR_DENSITY * BALL_AREA * speed * speed;
-  const vHat = vec3Normalize(vel);
-  const dragAccel = vec3Scale(vHat, (-dyn * DRAG_CD) / DIAMOND_METERS.ballMassKg);
+  const vHat = vec3ScaleInto(scratchVHat, vel, 1 / speed);
+  const dragScale = (-dyn * DRAG_CD) / DIAMOND_METERS.ballMassKg;
 
   const omegaRad = (spinRpm * 2 * Math.PI) / 60;
   const spinFactor = (DIAMOND_METERS.ballRadius * omegaRad) / speed;
   const liftCl = spinFactor > 1e-4 ? 1 / (2.32 + 0.4 / spinFactor) : 0;
-  const magnusDir = vec3Cross(spinAxis, vHat);
-  const magnusAccel = vec3Scale(magnusDir, (dyn * liftCl) / DIAMOND_METERS.ballMassKg);
+  const magnusDir = vec3CrossInto(scratchMagnusDir, spinAxis, vHat);
+  const magnusScale = (dyn * liftCl) / DIAMOND_METERS.ballMassKg;
 
-  return [
-    dragAccel[0] + magnusAccel[0],
-    GRAVITY_Y + dragAccel[1] + magnusAccel[1],
-    dragAccel[2] + magnusAccel[2],
-  ];
+  out[0] += vHat[0] * dragScale + magnusDir[0] * magnusScale;
+  out[1] += vHat[1] * dragScale + magnusDir[1] * magnusScale;
+  out[2] += vHat[2] * dragScale + magnusDir[2] * magnusScale;
+  return out;
+}
+
+export function computeBallAerodynamicAccel(vel: Vec3, spinAxis: Vec3, spinRpm: number): Vec3 {
+  return computeBallAerodynamicAccelInto([0, 0, 0], vel, spinAxis, spinRpm);
 }
 
 export function createPitchDelivery(input: PitchDeliveryInput): PitchState {
@@ -151,11 +172,16 @@ export function createPitchDelivery(input: PitchDeliveryInput): PitchState {
 }
 
 export function stepPitchBallistics(state: PitchState, dt = SIM_DT): PitchState {
-  const a1 = computeBallAerodynamicAccel(state.vel, state.spinAxis, state.spinRpm);
-  const midVel = vec3Add(state.vel, vec3Scale(a1, dt * 0.5));
-  const a2 = computeBallAerodynamicAccel(midVel, state.spinAxis, state.spinRpm);
-  const nextVel = vec3Add(state.vel, vec3Scale(a2, dt));
-  const nextPos = vec3Add(state.pos, vec3Scale(vec3Add(state.vel, nextVel), dt * 0.5));
+  // Midpoint (RK2) integration through scratch buffers; only nextVel/nextPos are freshly
+  // allocated because they are stored in the returned immutable PitchState.
+  const a1 = computeBallAerodynamicAccelInto(scratchAccel1, state.vel, state.spinAxis, state.spinRpm);
+  const midVel = vec3AddInto(scratchMidVel, state.vel, vec3ScaleInto(scratchMidVel, a1, dt * 0.5));
+  const a2 = computeBallAerodynamicAccelInto(scratchAccel2, midVel, state.spinAxis, state.spinRpm);
+  const nextVel: MutableVec3 = [0, 0, 0];
+  vec3AddInto(nextVel, state.vel, vec3ScaleInto(nextVel, a2, dt));
+  const velSum = vec3AddInto(scratchVelSum, state.vel, nextVel);
+  const nextPos: MutableVec3 = [0, 0, 0];
+  vec3AddInto(nextPos, state.pos, vec3ScaleInto(nextPos, velSum, dt * 0.5));
 
   let crossedPlate = state.crossedPlate;
   let plateX = state.plateX;

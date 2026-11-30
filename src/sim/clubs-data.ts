@@ -97,7 +97,7 @@ function buildClub(
       throws: s.throws,
       primaryPos: s.pos,
       portraitKey,
-      skinToneHex: SKIN_TONES[idx % SKIN_TONES.length]!,
+      skinToneHex: SKIN_TONES[idx % SKIN_TONES.length] ?? '#d19c78',
       heightMeters: s.ht,
       ratings: {
         contact: s.con,
@@ -121,10 +121,23 @@ function buildClub(
   });
 
   const starters = rosterIndices.slice(0, 9);
-  const fieldAlignment = {} as Record<FieldPosition, number>;
-  starters.forEach((pIdx) => {
-    fieldAlignment[pool.getMeta(pIdx).primaryPos] = pIdx;
-  });
+  const starterAt = (pos: FieldPosition): number => {
+    const pIdx = starters.find((s) => pool.getMeta(s).primaryPos === pos);
+    if (pIdx === undefined) throw new Error(`${id} starting nine has no ${pos}`);
+    return pIdx;
+  };
+  // Explicit literal: the compiler proves all 9 positions are present, no cast needed
+  const fieldAlignment: Record<FieldPosition, number> = {
+    P: starterAt('P'),
+    C: starterAt('C'),
+    '1B': starterAt('1B'),
+    '2B': starterAt('2B'),
+    '3B': starterAt('3B'),
+    SS: starterAt('SS'),
+    LF: starterAt('LF'),
+    CF: starterAt('CF'),
+    RF: starterAt('RF'),
+  };
 
   return {
     id,

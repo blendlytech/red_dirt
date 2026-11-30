@@ -102,9 +102,14 @@ export interface BattedBallLandingSummary {
   throwMeterQuality?: number;
 }
 
+const INFIELD_TURN_POSITIONS: readonly FieldPosition[] = ['SS', '2B', '3B', 'P'];
+
 export class MatchRulesEngine {
   private readonly cfg: MatchRulesConfig;
   private readonly rng: SeededRng;
+  // Engine-owned copies so in-game substitutions never leak into the caller's ClubDefinition
+  private readonly awayAlignment: Record<FieldPosition, number>;
+  private readonly homeAlignment: Record<FieldPosition, number>;
 
   private inning = 1;
   private isTopInning = true;
@@ -128,23 +133,29 @@ export class MatchRulesEngine {
   constructor(cfg: MatchRulesConfig) {
     this.cfg = cfg;
     this.rng = createSeededRng(cfg.seed ?? 19570415);
+    this.awayAlignment = { ...cfg.awayClub.fieldAlignment };
+    this.homeAlignment = { ...cfg.homeClub.fieldAlignment };
   }
 
   private get battingClub(): ClubDefinition {
     return this.isTopInning ? this.cfg.awayClub : this.cfg.homeClub;
   }
 
-  private get fieldingClub(): ClubDefinition {
-    return this.isTopInning ? this.cfg.homeClub : this.cfg.awayClub;
+  private get fieldingAlignment(): Record<FieldPosition, number> {
+    return this.isTopInning ? this.homeAlignment : this.awayAlignment;
   }
 
   get currentBatterIndex(): number {
     const slot = this.isTopInning ? this.awayLineupSlot : this.homeLineupSlot;
-    return this.battingClub.battingOrderIndices[slot % 9]!;
+    return this.battingClub.battingOrderIndices[slot % 9] ?? 0;
   }
 
   get currentPitcherIndex(): number {
-    return this.fieldingClub.fieldAlignment.P;
+    return this.fieldingAlignment.P;
+  }
+
+  getPitcherIndexForSide(isHome: boolean): number {
+    return (isHome ? this.homeAlignment : this.awayAlignment).P;
   }
 
   getSnapshot(): MatchSimSnapshot {
@@ -182,7 +193,7 @@ export class MatchRulesEngine {
     const arsenal = meta.arsenal;
     const aheadInCount = this.strikes > this.balls;
     const idx = Math.floor(this.rng.next() * arsenal.length);
-    const pitchType = aheadInCount ? arsenal[idx]! : arsenal[0]!;
+    const pitchType = (aheadInCount ? arsenal[idx] : arsenal[0]) ?? 'four_seam';
     const cornerX = (this.rng.next() < 0.5 ? -1 : 1) * (0.11 + this.rng.next() * 0.09);
     const targetY = pitchType === 'curveball' || pitchType === 'slider' ? 0.54 : 0.78;
     return {
@@ -195,19 +206,16 @@ export class MatchRulesEngine {
   substituteReliever(isHomeClub: boolean, bullpenRosterIndex: number): void {
     const club = isHomeClub ? this.cfg.homeClub : this.cfg.awayClub;
     if (club.bullpenIndices.includes(bullpenRosterIndex)) {
-      club.fieldAlignment.P = bullpenRosterIndex;
+      (isHomeClub ? this.homeAlignment : this.awayAlignment).P = bullpenRosterIndex;
     }
   }
 
   recordCalledPitch(isStrike: boolean): PlayOutcomeEvent {
-    const batterIndex = this.currentBatterIndex;
-    const pitcherIndex = this.currentPitcherIndex;
+    if (this.isGameOver) return this.lastEvent ?? this.emitSimple('ball', 'Game over.');
     if (isStrike) {
       this.strikes++;
       if (this.strikes >= 3) {
-        this.cfg.pool.atBats[batterIndex] = (this.cfg.pool.atBats[batterIndex] ?? 0) + 1;
-        this.cfg.pool.strikeoutsRecorded[pitcherIndex] = (this.cfg.pool.strikeoutsRecorded[pitcherIndex] ?? 0) + 1;
-        return this.commitOuts('strikeout_looking', 1, 'Called strike three on the corner.');
+        return this.recordStrikeout('strikeout_looking', 'Called strike three on the corner.');
       }
       return this.emitSimple('called_strike', 'Strike called.');
     }
@@ -220,18 +228,19 @@ export class MatchRulesEngine {
   }
 
   recordSwingingStrike(isBuntFoul = false): PlayOutcomeEvent {
-    const batterIndex = this.currentBatterIndex;
-    const pitcherIndex = this.currentPitcherIndex;
+    if (this.isGameOver) return this.lastEvent ?? this.emitSimple('ball', 'Game over.');
     this.strikes++;
-    if (this.strikes >= 3 || (isBuntFoul && this.strikes >= 3)) {
-      this.cfg.pool.atBats[batterIndex] = (this.cfg.pool.atBats[batterIndex] ?? 0) + 1;
-      this.cfg.pool.strikeoutsRecorded[pitcherIndex] = (this.cfg.pool.strikeoutsRecorded[pitcherIndex] ?? 0) + 1;
-      return this.commitOuts('strikeout_swinging', 1, 'Swung through it for strike three.');
+    if (this.strikes >= 3) {
+      return this.recordStrikeout(
+        'strikeout_swinging',
+        isBuntFoul ? 'Bunts it foul with two strikes — strike three.' : 'Swung through it for strike three.',
+      );
     }
     return this.emitSimple('swinging_strike', 'Swinging strike.');
   }
 
   recordFoulBall(isBunt: boolean): PlayOutcomeEvent {
+    if (this.isGameOver) return this.lastEvent ?? this.emitSimple('ball', 'Game over.');
     if (isBunt && this.strikes >= 2) {
       return this.recordSwingingStrike(true);
     }
@@ -242,6 +251,7 @@ export class MatchRulesEngine {
   }
 
   resolveBattedBallPlay(summary: BattedBallLandingSummary): PlayOutcomeEvent {
+    if (this.isGameOver) return this.lastEvent ?? this.emitSimple('ball', 'Game over.');
     const batterIdx = this.currentBatterIndex;
     const pitcherIdx = this.currentPitcherIndex;
     const distMeters = Math.hypot(summary.landingSpot[0], summary.landingSpot[2]);
@@ -249,12 +259,7 @@ export class MatchRulesEngine {
 
     // Fair/foul check: foul lines run at 45° (+X = -Z and -X = -Z for Z <= 0)
     const isFoul = summary.landingSpot[2] > 0 || Math.abs(summary.landingSpot[0]) > Math.abs(summary.landingSpot[2]);
-    if (isFoul && !summary.isOverFence) {
-      return this.recordFoulBall(false);
-    }
-    if (isFoul && summary.isOverFence) {
-      return this.recordFoulBall(false);
-    }
+    if (isFoul) return this.recordFoulBall(false);
 
     if (this.cfg.mode === 'home_run_derby') {
       if (summary.isOverFence) {
@@ -273,9 +278,7 @@ export class MatchRulesEngine {
         this.lastEvent = ev;
         return ev;
       }
-      this.derbyOutsRemaining = Math.max(0, this.derbyOutsRemaining - 1);
-      if (this.derbyOutsRemaining === 0) this.isGameOver = true;
-      return this.emitSimple('fly_out', `Derby out (${this.derbyOutsRemaining} left).`);
+      return this.commitDerbyOut('fly_out');
     }
 
     this.cfg.pool.atBats[batterIdx] = (this.cfg.pool.atBats[batterIdx] ?? 0) + 1;
@@ -322,7 +325,7 @@ export class MatchRulesEngine {
     }
 
     const nearest = this.findNearestFielder(summary.landingSpot);
-    const fielderIdx = this.fieldingClub.fieldAlignment[nearest.pos];
+    const fielderIdx = this.fieldingAlignment[nearest.pos];
     const fielderRange = this.cfg.pool.fieldingRange[fielderIdx] ?? 60;
     const fielderHands = this.cfg.pool.fieldingHands[fielderIdx] ?? 60;
     const fielderSpeedMps = 6.1 + (fielderRange / 100) * 2.5;
@@ -387,17 +390,6 @@ export class MatchRulesEngine {
     const batterToFirstSec = DIAMOND_METERS.basepath / batterSpeedMps;
     const knockdownDelay = gloveResult === 'chest_knockdown' ? 0.72 : 0.0;
 
-    if (
-      gloveResult === 'clean_scoop' &&
-      this.outs < 2 &&
-      this.bases.first !== null &&
-      ['SS', '2B', '3B', 'P'].includes(nearest.pos) &&
-      summary.exitVelocityMph >= 82
-    ) {
-      this.bases.first = null;
-      return this.commitOuts('double_play', 2, `Twin killing turned via ${nearest.pos}!`, nearest.pos);
-    }
-
     const throwRes = computeThrowArrivalSec(
       DEFAULT_FIELDER_SPOTS[nearest.pos],
       'first',
@@ -412,10 +404,59 @@ export class MatchRulesEngine {
     }
 
     const totalDefenseSec = interceptWindow + knockdownDelay + throwRes.flightTimeSec;
-    if (totalDefenseSec <= batterToFirstSec) {
+    const beatsBatter = totalDefenseSec <= batterToFirstSec;
+    if (
+      beatsBatter &&
+      !throwRes.isWildThrow &&
+      gloveResult === 'clean_scoop' &&
+      this.outs < 2 &&
+      this.bases.first !== null &&
+      INFIELD_TURN_POSITIONS.includes(nearest.pos) &&
+      summary.exitVelocityMph >= 82
+    ) {
+      return this.turnDoublePlay(nearest.pos);
+    }
+    if (beatsBatter) {
       return this.commitOuts('ground_out', 1, `Retired ${nearest.pos}-3 at first.`, nearest.pos);
     }
-    return this.advanceHit('bad_hop_single', 1, batterIdx, nearest.pos, summary, distFeet);
+    const beatOutCode: PlayOutcomeCode = summary.isBadHop ? 'bad_hop_single' : 'single';
+    return this.advanceHit(beatOutCode, 1, batterIdx, nearest.pos, summary, distFeet);
+  }
+
+  private turnDoublePlay(fielderPos: FieldPosition): PlayOutcomeEvent {
+    // Batter and the runner from 1st are retired. With nobody out the inning continues, so the
+    // runner on 2nd moves up to 3rd (and a runner already on 3rd, forced by a full house, scores).
+    let runs = 0;
+    if (this.outs === 0 && this.bases.second !== null) {
+      if (this.bases.third !== null) {
+        runs = 1;
+        this.addRuns(1);
+      }
+      this.bases.third = this.bases.second;
+      this.bases.second = null;
+    }
+    this.bases.first = null;
+    return this.commitOuts('double_play', 2, `Twin killing turned via ${fielderPos}!`, fielderPos, runs);
+  }
+
+  private recordStrikeout(code: 'strikeout_looking' | 'strikeout_swinging', description: string): PlayOutcomeEvent {
+    if (this.cfg.mode === 'home_run_derby') return this.commitDerbyOut(code);
+    const batterIndex = this.currentBatterIndex;
+    const pitcherIndex = this.currentPitcherIndex;
+    this.cfg.pool.atBats[batterIndex] = (this.cfg.pool.atBats[batterIndex] ?? 0) + 1;
+    this.cfg.pool.strikeoutsRecorded[pitcherIndex] = (this.cfg.pool.strikeoutsRecorded[pitcherIndex] ?? 0) + 1;
+    return this.commitOuts(code, 1, description);
+  }
+
+  /** Home Run Derby: every non-homer burns one of the batter's outs; innings never advance. */
+  private commitDerbyOut(code: PlayOutcomeCode): PlayOutcomeEvent {
+    this.balls = 0;
+    this.strikes = 0;
+    this.derbyOutsRemaining = Math.max(0, this.derbyOutsRemaining - 1);
+    if (this.derbyOutsRemaining === 0) this.isGameOver = true;
+    const ev = this.emitSimple(code, `Derby out (${this.derbyOutsRemaining} left).`);
+    ev.outsRecorded = 1;
+    return ev;
   }
 
   private findNearestFielder(spot: Vec3): { pos: FieldPosition; distance: number } {

@@ -183,4 +183,32 @@ describe('120 Hz Swept Pitch Ballistics (Alan Nathan Drag + Magnus Lift)', () =>
     expect(s1a.elapsedSec).toBeCloseTo(SIM_DT, 9);
     expect([...s0.pos]).toEqual(snapshotPos);
   });
+
+  it('never leaks shared scratch buffers into returned states or accelerations', () => {
+    const s0 = createPitchDelivery({
+      pitchType: 'slider',
+      throws: 'R',
+      targetPlateXY: [0, 0.7],
+      velocityRating: 80,
+      breakRating: 80,
+      controlRating: 90,
+      stamina: 1,
+      effort: 0.8,
+      rng: createSeededRng(5),
+    });
+    const s1 = stepPitchBallistics(s0);
+    const s1Pos = [...s1.pos];
+    const s1Vel = [...s1.vel];
+    const s2 = stepPitchBallistics(s1);
+    expect(s2.pos).not.toBe(s1.pos);
+    expect(s2.vel).not.toBe(s1.vel);
+    expect([...s1.pos]).toEqual(s1Pos);
+    expect([...s1.vel]).toEqual(s1Vel);
+
+    const a = computeBallAerodynamicAccel(s0.vel, s0.spinAxis, s0.spinRpm);
+    const aCopy = [...a];
+    const b = computeBallAerodynamicAccel(s1.vel, s1.spinAxis, s1.spinRpm);
+    expect(b).not.toBe(a);
+    expect([...a]).toEqual(aCopy);
+  });
 });
