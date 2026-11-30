@@ -1,0 +1,55 @@
+{
+  "name": "red-dirt",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Red Dirt — Realistic Independent Baseball for Steam",
+  "main": "electron/main.cjs",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "electron:dev": "electron .",
+    "pack:steam": "npm run build && electron-builder --dir",
+    "dist:steam": "npm run build && electron-builder",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "steamworks.js": "^0.3.2",
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.50.1",
+    "@types/node": "^22.13.0",
+    "@types/three": "^0.172.0",
+    "electron": "^34.2.0",
+    "electron-builder": "^25.1.8",
+    "jsdom": "^26.0.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5"
+  },
+  "build": {
+    "appId": "tech.blendly.reddirt",
+    "productName": "Red Dirt",
+    "asar": true,
+    "asarUnpack": [
+      "node_modules/steamworks.js/**/*",
+      "**/*.node"
+    ],
+    "files": [
+      "dist/**/*",
+      "electron/**/*"
+    ],
+    "extraFiles": [
+      {
+        "from": "resources/steam_appid.txt",
+        "to": "steam_appid.txt"
+      }
+    ],
+    "win": {
+      "target": ["dir", "nsis"]
+    }
+  }
+}
