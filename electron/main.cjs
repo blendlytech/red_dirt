@@ -1,15 +1,15 @@
 const { app, BrowserWindow } = require('electron');
 const path = require('path');
 
-let steamClient = null;
 try {
   const steamworks = require('steamworks.js');
   if (typeof steamworks.electronEnableSteamOverlay === 'function') {
     steamworks.electronEnableSteamOverlay();
   }
-  steamClient = steamworks.init(480);
+  steamworks.init(480);
 } catch (err) {
-  console.warn('[Red Dirt] Running without active Steam client:', err.message);
+  const msg = err instanceof Error ? err.message : String(err);
+  console.warn('[Red Dirt] Running without active Steam client:', msg);
 }
 
 app.commandLine.appendSwitch('enable-gamepad-extensions');
@@ -29,7 +29,7 @@ function createMainWindow() {
     },
   });
 
-  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  const devUrl = !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined;
   if (devUrl) {
     win.loadURL(devUrl);
   } else {

@@ -1,5 +1,7 @@
 export type Vec3 = readonly [number, number, number];
+export type MutableVec3 = [number, number, number];
 
+export const ZERO_VEC3: Vec3 = [0, 0, 0];
 export const FEET_TO_METERS = 0.3048;
 export const MPH_TO_MPS = 0.44704;
 export const MPS_TO_MPH = 2.23693629;
@@ -24,7 +26,7 @@ export const DIAMOND_METERS = {
   ballMassKg: 0.145,
 } as const;
 
-export const BASE_POSITIONS: Record<'home' | 'first' | 'second' | 'third', Vec3> = {
+export const BASE_POSITIONS: Readonly<Record<'home' | 'first' | 'second' | 'third', Vec3>> = {
   home: [0, 0, 0],
   first: [DIAG_HALF_M, 0, -DIAG_HALF_M],
   second: [0, 0, -DIAG_HALF_M * 2],
@@ -35,11 +37,18 @@ export const STRIKE_ZONE = {
   halfWidthX: (17 * 0.0254) / 2, // 0.2159 m (half of 17-inch plate)
   bottomY: 0.48,
   topY: 1.08,
-  frontPlateZ: -0.2159,
+  frontPlateZ: -0.2159, // -8.5 in bevel/contact midpoint plane of 17-inch home plate
 } as const;
 
 export function vec3Add(a: Vec3, b: Vec3): Vec3 {
   return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+}
+
+export function vec3AddInto(out: MutableVec3, a: Vec3, b: Vec3): MutableVec3 {
+  out[0] = a[0] + b[0];
+  out[1] = a[1] + b[1];
+  out[2] = a[2] + b[2];
+  return out;
 }
 
 export function vec3Sub(a: Vec3, b: Vec3): Vec3 {
@@ -48,6 +57,13 @@ export function vec3Sub(a: Vec3, b: Vec3): Vec3 {
 
 export function vec3Scale(v: Vec3, s: number): Vec3 {
   return [v[0] * s, v[1] * s, v[2] * s];
+}
+
+export function vec3ScaleInto(out: MutableVec3, v: Vec3, s: number): MutableVec3 {
+  out[0] = v[0] * s;
+  out[1] = v[1] * s;
+  out[2] = v[2] * s;
+  return out;
 }
 
 export function vec3Dot(a: Vec3, b: Vec3): number {
@@ -62,6 +78,16 @@ export function vec3Cross(a: Vec3, b: Vec3): Vec3 {
   ];
 }
 
+export function vec3CrossInto(out: MutableVec3, a: Vec3, b: Vec3): MutableVec3 {
+  const x = a[1] * b[2] - a[2] * b[1];
+  const y = a[2] * b[0] - a[0] * b[2];
+  const z = a[0] * b[1] - a[1] * b[0];
+  out[0] = x;
+  out[1] = y;
+  out[2] = z;
+  return out;
+}
+
 export function vec3Length(v: Vec3): number {
   return Math.hypot(v[0], v[1], v[2]);
 }
@@ -72,7 +98,7 @@ export function vec3Distance(a: Vec3, b: Vec3): number {
 
 export function vec3Normalize(v: Vec3): Vec3 {
   const len = vec3Length(v);
-  return len > 1e-8 ? [v[0] / len, v[1] / len, v[2] / len] : [0, 0, 0];
+  return len > 1e-8 ? [v[0] / len, v[1] / len, v[2] / len] : ZERO_VEC3;
 }
 
 export function vec3Lerp(a: Vec3, b: Vec3, t: number): Vec3 {
