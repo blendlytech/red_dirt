@@ -72,16 +72,16 @@ export function vec3Dot(a: Vec3, b: Vec3): number {
 
 export function vec3Cross(a: Vec3, b: Vec3): Vec3 {
   return [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
+    a[1] * b[2] - a[2] * b[1] || 0,
+    a[2] * b[0] - a[0] * b[2] || 0,
+    a[0] * b[1] - a[1] * b[0] || 0,
   ];
 }
 
 export function vec3CrossInto(out: MutableVec3, a: Vec3, b: Vec3): MutableVec3 {
-  const x = a[1] * b[2] - a[2] * b[1];
-  const y = a[2] * b[0] - a[0] * b[2];
-  const z = a[0] * b[1] - a[1] * b[0];
+  const x = a[1] * b[2] - a[2] * b[1] || 0;
+  const y = a[2] * b[0] - a[0] * b[2] || 0;
+  const z = a[0] * b[1] - a[1] * b[0] || 0;
   out[0] = x;
   out[1] = y;
   out[2] = z;
