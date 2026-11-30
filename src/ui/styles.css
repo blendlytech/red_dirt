@@ -1,0 +1,290 @@
+:root {
+  --bg-ink: rgba(16, 15, 14, 0.88);
+  --bg-card: rgba(24, 22, 20, 0.92);
+  --clay-accent: #b84a27;
+  --gold-accent: #d9a441;
+  --chalk-text: #f3efe6;
+  --muted-text: #b7afa2;
+  --border-subtle: rgba(243, 239, 230, 0.16);
+  font-family: 'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  user-select: none;
+}
+
+html,
+body,
+#app-shell {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #12100e;
+  color: var(--chalk-text);
+}
+
+#scene-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#hud-root {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px 18px;
+}
+
+.rd-topbar {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg-ink);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 8px 12px;
+  backdrop-filter: blur(6px);
+}
+
+.rd-brand {
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 14px;
+  color: var(--gold-accent);
+}
+
+.rd-controls-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.rd-select,
+.rd-btn {
+  background: #231f1c;
+  color: var(--chalk-text);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  padding: 5px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rd-btn:hover,
+.rd-select:hover {
+  border-color: var(--gold-accent);
+}
+
+/* Keyboard-first game: make the focused control obvious */
+.rd-btn:focus-visible,
+.rd-select:focus-visible,
+.rd-choice-btn:focus-visible {
+  outline: 2px solid var(--gold-accent);
+  outline-offset: 2px;
+}
+
+.rd-btn-primary {
+  background: var(--clay-accent);
+  border-color: #d76540;
+}
+
+/* The box is the strike zone itself; the reticle may sit outside it when aiming off the plate */
+.rd-strikezone-wrap {
+  position: absolute;
+  left: 50%;
+  top: 54%;
+  transform: translate(-50%, -50%);
+  width: 148px;
+  height: 184px;
+  border: 1.5px solid rgba(243, 239, 230, 0.36);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.rd-reticle {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--gold-accent);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.65);
+}
+
+.rd-bottom-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.rd-scouting-card {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-left: 4px solid var(--clay-accent);
+  border-radius: 6px;
+  padding: 10px 14px;
+  min-width: 310px;
+}
+
+.rd-portrait-img {
+  width: 68px;
+  height: 68px;
+  border-radius: 4px;
+  object-fit: cover;
+  border: 1px solid var(--border-subtle);
+  transition: opacity 220ms ease-in-out;
+}
+
+.rd-player-meta h3 {
+  margin: 0 0 3px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.rd-player-meta p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted-text);
+}
+
+.rd-booth-ticker {
+  align-self: center;
+  max-width: 480px;
+  background: rgba(14, 13, 12, 0.84);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  padding: 7px 13px;
+  font-size: 13px;
+  font-style: italic;
+  color: #e6dfd3;
+  text-align: center;
+}
+
+.rd-scorebug {
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: auto auto auto;
+  gap: 12px;
+  align-items: center;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-bottom: 3px solid var(--gold-accent);
+  border-radius: 6px;
+  padding: 10px 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rd-club-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rd-club-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.rd-state-box {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted-text);
+  border-left: 1px solid var(--border-subtle);
+  padding-left: 12px;
+}
+
+.rd-gun-box {
+  border-left: 1px solid var(--border-subtle);
+  padding-left: 12px;
+  text-align: right;
+}
+
+.rd-mph {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--gold-accent);
+}
+
+.rd-gun-sub {
+  font-size: 11px;
+  color: var(--muted-text);
+}
+
+.rd-modal-backdrop {
+  pointer-events: auto;
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 7, 7, 0.76);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.rd-dugout-modal {
+  max-width: 540px;
+  width: 100%;
+  background: #1b1816;
+  border: 1px solid var(--gold-accent);
+  border-radius: 8px;
+  padding: 20px 22px;
+}
+
+.rd-dugout-modal h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  color: var(--gold-accent);
+}
+
+.rd-modal-copy {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #dcd5c8;
+}
+
+.rd-dugout-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.rd-choice-btn {
+  text-align: left;
+  background: #27221f;
+  color: var(--chalk-text);
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  padding: 10px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.rd-choice-btn:hover {
+  border-color: var(--gold-accent);
+  background: #312a26;
+}
