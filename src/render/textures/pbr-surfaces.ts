@@ -166,7 +166,7 @@ export function createPbrSurfaceSet(size = 256): PbrSurfaceSet {
     size,
     (u, v) => {
       const plankSeam = (v * 8) % 1 < 0.04 ? 0.15 : 0.75;
-      return plankSeam * (0.65 + fbm(u * 0.5, v * 4, 8, 303) * 0.35);
+      return plankSeam * (0.65 + fbm(u, v * 4, 8, 303) * 0.35);
     },
     (_u, _v, h) => [
       Math.round(34 + h * 26),
@@ -197,4 +197,37 @@ export function createPbrSurfaceSet(size = 256): PbrSurfaceSet {
   );
 
   return { redClay, bermudaGrass, weatheredTimber, corrugatedTin };
+}
+
+export function disposePbrSurfaceSet(set: PbrSurfaceSet): void {
+  for (const surface of [set.redClay, set.bermudaGrass, set.weatheredTimber, set.corrugatedTin]) {
+    surface.map.dispose();
+    surface.normalMap.dispose();
+    surface.roughnessMap.dispose();
+  }
+}
+
+export function disposeObject3DResources(root: THREE.Object3D): void {
+  const seenGeos = new Set<THREE.BufferGeometry>();
+  const seenMats = new Set<THREE.Material>();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry && !seenGeos.has(mesh.geometry)) {
+      seenGeos.add(mesh.geometry);
+      mesh.geometry.dispose();
+    }
+    const rawMat = mesh.material;
+    const mats = Array.isArray(rawMat) ? rawMat : rawMat ? [rawMat] : [];
+    for (const mat of mats) {
+      if (!seenMats.has(mat)) {
+        seenMats.add(mat);
+        const std = mat as THREE.MeshStandardMaterial;
+        // Only dispose owned non-shared textures (e.g. per-athlete back number badge)
+        if (std.userData?.ownsMapTexture && std.map) {
+          std.map.dispose();
+        }
+        mat.dispose();
+      }
+    }
+  });
 }

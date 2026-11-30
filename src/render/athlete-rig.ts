@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
+import { disposeObject3DResources } from './textures/pbr-surfaces';
+
 export type AthleteAnimName =
   | 'idle_ready'
   | 'pitch_windup'
@@ -38,6 +40,7 @@ export interface AthleteRigInstance {
   setRoleEquipment(role: AthleteRigOptions['role']): void;
   setAnimation(name: AthleteAnimName, fadeSec?: number): void;
   update(dt: number): void;
+  dispose(): void;
 }
 
 const BONE_INDICES = {
@@ -102,6 +105,7 @@ function tagPartGeometry(
   zoneTag: number, // 0 = jersey, 1 = pants, 2 = trim/socks, 3 = skin, 4 = cleats/hair
 ): THREE.BufferGeometry {
   const nonIdx = geo.index ? geo.toNonIndexed() : geo.clone();
+  geo.dispose();
   nonIdx.deleteAttribute('uv');
   const pos = nonIdx.getAttribute('position');
   const count = pos.count;
@@ -309,7 +313,14 @@ function buildUniformedAthleteGeometry(
     parts.push(tagPartGeometry(cleat, ftIdx, ftIdx, [0.08, 0.08, 0.09], 4));
   }
 
-  return mergeGeometries(parts, false)!;
+  const merged = mergeGeometries(parts, false);
+  for (const part of parts) {
+    part.dispose();
+  }
+  if (!merged) {
+    throw new Error('Failed to merge uniformed athlete geometry');
+  }
+  return merged;
 }
 
 function createUniformMaterial(): {
@@ -379,10 +390,11 @@ function createBackNumberBadge(jerseyNumber: number, jerseyHex: string, trimHex:
     data[i * 4 + 3] = 255;
   }
 
-  const digits = String(Math.max(0, Math.min(99, Math.floor(jerseyNumber))));
+  const safeNum = Number.isFinite(jerseyNumber) ? jerseyNumber : 0;
+  const digits = String(Math.max(0, Math.min(99, Math.floor(safeNum))));
   const startX = digits.length === 1 ? 6 : 4;
   digits.split('').forEach((ch, dIdx) => {
-    const glyph = DIGIT_GLYPHS[ch] ?? DIGIT_GLYPHS['0']!;
+    const glyph = DIGIT_GLYPHS[ch] ?? DIGIT_GLYPHS['0'] ?? [];
     const ox = startX + dIdx * 5;
     for (let gy = 0; gy < 5; gy++) {
       for (let gx = 0; gx < 3; gx++) {
@@ -405,10 +417,9 @@ function createBackNumberBadge(jerseyNumber: number, jerseyHex: string, trimHex:
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
 
-  const badge = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.21 * s, 0.18 * s),
-    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }),
-  );
+  const badgeMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 });
+  badgeMat.userData.ownsMapTexture = true;
+  const badge = new THREE.Mesh(new THREE.PlaneGeometry(0.21 * s, 0.18 * s), badgeMat);
   badge.rotation.y = Math.PI;
   badge.position.set(0, 0.04 * s, -0.152 * s);
   return badge;
@@ -555,6 +566,16 @@ function buildBaseballAnimationClips(): THREE.AnimationClip[] {
   ];
 }
 
+const SHARED_BASEBALL_CLIPS = buildBaseballAnimationClips();
+
+function requireNamedBone(root: THREE.Object3D, boneName: string): THREE.Object3D {
+  const found = root.getObjectByName(boneName);
+  if (!found) {
+    throw new Error(`Athlete rig is missing required bone: ${boneName}`);
+  }
+  return found;
+}
+
 export function createAthleteRig(options: AthleteRigOptions): AthleteRigInstance {
   const s = options.heightMeters / 1.84;
   const root = new THREE.Group();
@@ -575,6 +596,7 @@ export function createAthleteRig(options: AthleteRigOptions): AthleteRigInstance
     });
     if (!foundMesh) throw new Error('External athlete template lacked SkinnedMesh');
     skinnedMesh = foundMesh;
+    skinnedMesh.material = uniformMaterial;
     skeleton = (foundMesh as THREE.SkinnedMesh).skeleton;
   } else {
     const built = buildMixamorigBones(s);
@@ -598,10 +620,10 @@ export function createAthleteRig(options: AthleteRigOptions): AthleteRigInstance
 
   // Attach cap, helmet ear-flap, catcher mask/chest protector, back number, wood bat, and leather mitt
   const eq = createBaseballEquipment(s, options.trimHex);
-  const headBone = root.getObjectByName('mixamorigHead')!;
-  const spine1Bone = root.getObjectByName('mixamorigSpine1')!;
-  const rightHandBone = root.getObjectByName('mixamorigRightHand')!;
-  const leftHandBone = root.getObjectByName('mixamorigLeftHand')!;
+  const headBone = requireNamedBone(root, 'mixamorigHead');
+  const spine1Bone = requireNamedBone(root, 'mixamorigSpine1');
+  const rightHandBone = requireNamedBone(root, 'mixamorigRightHand');
+  const leftHandBone = requireNamedBone(root, 'mixamorigLeftHand');
 
   headBone.add(eq.cap);
   spine1Bone.add(eq.catcherChestPad);
@@ -612,7 +634,7 @@ export function createAthleteRig(options: AthleteRigOptions): AthleteRigInstance
   // Enforce strict anatomical 1:7.5-1:8 proportion check immediately on creation
   verifyRealisticProportions(root);
 
-  const clips = buildBaseballAnimationClips();
+  const clips = SHARED_BASEBALL_CLIPS;
   const mixer = new THREE.AnimationMixer(root);
   const actions = new Map<AthleteAnimName, THREE.AnimationAction>();
   for (const clip of clips) {
@@ -620,7 +642,7 @@ export function createAthleteRig(options: AthleteRigOptions): AthleteRigInstance
   }
 
   let currentName: AthleteAnimName = 'idle_ready';
-  actions.get('idle_ready')!.play();
+  actions.get('idle_ready')?.play();
 
   const setRoleEquipment = (role: AthleteRigOptions['role']) => {
     eq.bat.visible = role === 'batter';
@@ -656,6 +678,12 @@ export function createAthleteRig(options: AthleteRigOptions): AthleteRigInstance
     },
     update(dt: number) {
       mixer.update(dt);
+    },
+    dispose() {
+      mixer.stopAllAction();
+      mixer.uncacheRoot(root);
+      skeleton.dispose();
+      disposeObject3DResources(root);
     },
   };
 }

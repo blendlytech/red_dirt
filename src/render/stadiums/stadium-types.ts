@@ -18,4 +18,5 @@ export interface BuiltStadium3D {
   lightTowerCount: number;
   group: THREE.Group;
   getWallAtSprayRad(sprayRad: number): OutfieldWallSample;
+  dispose(): void;
 }

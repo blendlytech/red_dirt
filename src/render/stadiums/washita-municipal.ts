@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BASE_POSITIONS, DIAMOND_METERS, FEET_TO_METERS } from '../../sim/coordinates';
 import type { QualityPresetConfig } from '../quality-manager';
-import type { PbrSurfaceSet } from '../textures/pbr-surfaces';
+import { disposeObject3DResources, type PbrSurfaceSet } from '../textures/pbr-surfaces';
 import type { BuiltStadium3D, OutfieldWallSample } from './stadium-types';
 
 export function buildCommonDiamondGeometry(
@@ -140,8 +140,8 @@ export function buildCommonDiamondGeometry(
   backstop.position.set(0, 3.6, -4.2);
   group.add(backstop);
 
-  // Single-draw-call InstancedMesh spectators in the main grandstand behind home plate
-  const crowdGeo = new THREE.BoxGeometry(0.42, 0.78, 0.34);
+  // Single-draw-call InstancedMesh spectators seated atop tiered grandstand risers
+  const crowdGeo = new THREE.BoxGeometry(0.42, 0.72, 0.34);
   const crowdMat = new THREE.MeshStandardMaterial({ roughness: 0.88 });
   const crowdMesh = new THREE.InstancedMesh(crowdGeo, crowdMat, quality.crowdCount);
   const dummy = new THREE.Object3D();
@@ -152,18 +152,37 @@ export function buildCommonDiamondGeometry(
     const row = i % 8;
     const col = Math.floor(i / 8);
     const spreadX = ((col * 37) % 40) - 20 + (row % 2) * 0.3;
-    const seatY = 1.6 + row * 0.78;
-    const seatZ = 14.2 + row * 0.95;
+    const riserTopY = 0.8 + row * 0.72;
+    const seatY = riserTopY + 0.36;
+    const seatZ = 14.2 + row * 1.05;
     dummy.position.set(spreadX, seatY, seatZ);
     dummy.lookAt(0, 0.8, -12);
     dummy.updateMatrix();
     crowdMesh.setMatrixAt(i, dummy.matrix);
-    color.setHex(palette[(i * 7 + row) % palette.length]!);
+    color.setHex(palette[(i * 7 + row) % palette.length] ?? 0x8c2318);
     crowdMesh.setColorAt(i, color);
   }
   crowdMesh.instanceMatrix.needsUpdate = true;
   if (crowdMesh.instanceColor) crowdMesh.instanceColor.needsUpdate = true;
   group.add(crowdMesh);
+}
+
+export function buildSteppedGrandstand(
+  group: THREE.Group,
+  tierMaterial: THREE.Material,
+  widthMeters: number,
+): void {
+  const stepGeo = new THREE.BoxGeometry(widthMeters, 0.72, 1.05);
+  for (let row = 0; row < 8; row++) {
+    const riserTopY = 0.8 + row * 0.72;
+    const step = new THREE.Mesh(stepGeo, tierMaterial);
+    step.position.set(0, riserTopY - 0.36, 14.2 + row * 1.05);
+    step.receiveShadow = true;
+    group.add(step);
+  }
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(widthMeters, 7.6, 0.8), tierMaterial);
+  backWall.position.set(0, 3.8, 23.1);
+  group.add(backWall);
 }
 
 export function addOutfieldFoulPoles(
@@ -268,17 +287,15 @@ export function buildWashitaMunicipal(
 
   addOutfieldFoulPoles(group, getWallAtSprayRad);
 
-  // Covered concrete municipal grandstand + manual tin scoreboard in left-center
+  // Stepped concrete municipal grandstand + overhang roof + manual tin scoreboard
   const concreteMat = new THREE.MeshStandardMaterial({ color: '#8d887f', roughness: 0.92 });
-  const grandstand = new THREE.Mesh(new THREE.BoxGeometry(44, 8.5, 11), concreteMat);
-  grandstand.position.set(0, 4.25, 19.5);
-  group.add(grandstand);
+  buildSteppedGrandstand(group, concreteMat, 44);
 
   const roof = new THREE.Mesh(
-    new THREE.BoxGeometry(46, 0.45, 14),
+    new THREE.BoxGeometry(46, 0.45, 13),
     new THREE.MeshStandardMaterial({ color: '#394b3e', metalness: 0.4, roughness: 0.6 }),
   );
-  roof.position.set(0, 11.2, 18.2);
+  roof.position.set(0, 9.8, 18.5);
   group.add(roof);
 
   const scoreboard = new THREE.Mesh(
@@ -299,5 +316,8 @@ export function buildWashitaMunicipal(
     lightTowerCount: 0,
     group,
     getWallAtSprayRad,
+    dispose() {
+      disposeObject3DResources(group);
+    },
   };
 }

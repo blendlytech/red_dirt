@@ -1,9 +1,13 @@
 import * as THREE from 'three';
 import { FEET_TO_METERS } from '../../sim/coordinates';
 import type { QualityPresetConfig } from '../quality-manager';
-import type { PbrSurfaceSet } from '../textures/pbr-surfaces';
+import { disposeObject3DResources, type PbrSurfaceSet } from '../textures/pbr-surfaces';
 import type { BuiltStadium3D, OutfieldWallSample } from './stadium-types';
-import { addOutfieldFoulPoles, buildCommonDiamondGeometry } from './washita-municipal';
+import {
+  addOutfieldFoulPoles,
+  buildCommonDiamondGeometry,
+  buildSteppedGrandstand,
+} from './washita-municipal';
 
 export function buildIronworksFairgrounds(
   pbr: PbrSurfaceSet,
@@ -128,10 +132,8 @@ export function buildIronworksFairgrounds(
     group.add(headBank);
   }
 
-  // Brick industrial pressbox grandstand behind home
-  const stand = new THREE.Mesh(new THREE.BoxGeometry(46, 9.5, 11.5), brickMat);
-  stand.position.set(0, 4.75, 19.8);
-  group.add(stand);
+  // Stepped brick industrial grandstand behind home plate
+  buildSteppedGrandstand(group, brickMat, 46);
 
   return {
     id: 'ironworks_fairgrounds',
@@ -143,5 +145,8 @@ export function buildIronworksFairgrounds(
     lightTowerCount: towerCoords.length,
     group,
     getWallAtSprayRad,
+    dispose() {
+      disposeObject3DResources(group);
+    },
   };
 }

@@ -31,6 +31,7 @@ export class CameraDirector {
   private mode: CameraMode = 'batter';
   private readonly targetPos = new THREE.Vector3().copy(STATIC_POSES.batter.pos);
   private readonly targetLook = new THREE.Vector3().copy(STATIC_POSES.batter.look);
+  private readonly currentPos = new THREE.Vector3().copy(STATIC_POSES.batter.pos);
   private readonly currentLook = new THREE.Vector3().copy(STATIC_POSES.batter.look);
   private shakeTimer = 0;
 
@@ -44,17 +45,21 @@ export class CameraDirector {
 
   setMode(mode: CameraMode, snapImmediate = false): void {
     this.mode = mode;
-    if (mode !== 'fielding_follow') {
-      const p = STATIC_POSES[mode];
-      this.targetPos.copy(p.pos);
-      this.targetLook.copy(p.look);
-      this.camera.fov = p.fov;
+    if (mode === 'fielding_follow') {
+      this.camera.fov = 45;
       this.camera.updateProjectionMatrix();
-      if (snapImmediate) {
-        this.camera.position.copy(p.pos);
-        this.currentLook.copy(p.look);
-        this.camera.lookAt(this.currentLook);
-      }
+      return;
+    }
+    const p = STATIC_POSES[mode];
+    this.targetPos.copy(p.pos);
+    this.targetLook.copy(p.look);
+    this.camera.fov = p.fov;
+    this.camera.updateProjectionMatrix();
+    if (snapImmediate) {
+      this.currentPos.copy(p.pos);
+      this.camera.position.copy(p.pos);
+      this.currentLook.copy(p.look);
+      this.camera.lookAt(this.currentLook);
     }
   }
 
@@ -63,6 +68,7 @@ export class CameraDirector {
   }
 
   update(dt: number, liveBallPos?: Vec3): void {
+    const safeDt = Math.max(0, Math.min(0.1, dt));
     if (this.mode === 'fielding_follow' && liveBallPos) {
       this.targetLook.set(liveBallPos[0], Math.max(0.6, liveBallPos[1] * 0.6), liveBallPos[2]);
       this.targetPos.set(
@@ -72,12 +78,13 @@ export class CameraDirector {
       );
     }
 
-    const alpha = 1 - Math.exp(-7.5 * Math.min(0.1, dt));
-    this.camera.position.lerp(this.targetPos, alpha);
+    const alpha = 1 - Math.exp(-7.5 * safeDt);
+    this.currentPos.lerp(this.targetPos, alpha);
     this.currentLook.lerp(this.targetLook, alpha);
+    this.camera.position.copy(this.currentPos);
 
     if (this.shakeTimer > 0) {
-      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+      this.shakeTimer = Math.max(0, this.shakeTimer - safeDt);
       this.camera.position.y += Math.sin(this.shakeTimer * 90) * 0.035;
     }
 
